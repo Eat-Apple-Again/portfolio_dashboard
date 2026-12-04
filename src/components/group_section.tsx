@@ -59,6 +59,11 @@ export function GroupSection({ group, hide, on_select, on_select_cash }: Props) 
                 <p className="truncate font-medium">{p.holding.name || p.holding.symbol}</p>
                 <p className="truncate text-xs text-slate-500">
                   {p.holding.symbol}
+                  {/* narrow: quantity next to the symbol, since the quantity column is hidden */}
+                  <span className="@2xl:hidden">
+                    {' · '}
+                    {fmt_qty(p.holding.quantity, hide)} {p.holding.type === 'CRYPTO' ? '顆' : '股'}
+                  </span>
                   {p.price_source === 'sheet' && <span className="ml-1 text-amber-400">(試算表報價)</span>}
                   {p.price_source === 'none' && <span className="ml-1 text-rose-400">(無報價)</span>}
                 </p>
@@ -77,11 +82,15 @@ export function GroupSection({ group, hide, on_select, on_select_cash }: Props) 
 
 function PositionCells({ p, hide }: { p: Position; hide: boolean }) {
   const cur = p.holding.currency
+  // Crypto is priced in USDT pairs
+  const unit = p.holding.type === 'CRYPTO' ? 'USDT' : cur
   return (
     <>
       {/* narrow */}
       <div className="text-right tabular-nums @2xl:hidden">
-        <p>{fmt_money(p.value, cur, hide)}</p>
+        <p>
+          {fmt_money(p.value, cur, hide)} <span className="text-xs text-slate-500">{unit}</span>
+        </p>
         <p className={`text-xs ${pnl_color(p.pnl_pct)}`}>{fmt_pct(p.pnl_pct)}</p>
       </div>
       {/* wide */}

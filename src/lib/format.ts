@@ -28,10 +28,11 @@ export function fmt_price(v: number | null): string {
   return nf(digits, digits).format(v)
 }
 
+/** Quantity: fractional amounts (e.g. 0.002438 BTC) keep 6 decimals, larger ones 4; trailing zeros dropped */
 export function fmt_qty(v: number | null, hide = false): string {
   if (v == null) return '—'
   if (hide) return MASK
-  return nf(0, 4).format(v)
+  return nf(0, Math.abs(v) < 1 ? 6 : 4).format(v)
 }
 
 export function fmt_pct(v: number | null, signed = true): string {
