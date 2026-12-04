@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { add_business_days, compact_to_input, fmt_compact_date, input_to_compact, parse_compact } from '../lib/dates'
 import { fmt_money, parse_num } from '../lib/format'
 import { INVEST_TYPES } from '../lib/portfolio'
@@ -47,6 +47,34 @@ function settlement_account(broker: string, accounts: Account[]): Account | null
   return accounts.find((a) => a.broker === broker) ?? accounts.find((a) => a.account === broker) ?? null
 }
 
+const CALC_INPUT = 'w-36 text-right'
+
+/** One line of the vertical calculation: sign, label, value */
+function CalcRow({
+  sign,
+  label,
+  sub,
+  strong = false,
+  children,
+}: {
+  sign: string
+  label: string
+  sub?: string
+  strong?: boolean
+  children: ReactNode
+}) {
+  return (
+    <label className="flex items-center gap-2 py-1">
+      <span className="w-3 shrink-0 text-center text-slate-500">{sign}</span>
+      <span className="min-w-0 flex-1">
+        <span className={strong ? 'font-medium text-slate-100' : 'text-slate-300'}>{label}</span>
+        {sub && <span className="block text-xs text-slate-500">{sub}</span>}
+      </span>
+      <span className="shrink-0 text-right">{children}</span>
+    </label>
+  )
+}
+
 function round_amount(v: number, currency: string): number {
   return currency === 'TWD' ? Math.round(v) : Math.round(v * 1e8) / 1e8
 }
@@ -93,6 +121,8 @@ export function TradeForm({ holdings, accounts, submitting, on_submit }: Props) 
     ? NEW_HOLDING_RULES[new_type].currency
     : (holding?.currency ?? symbols[0]?.currency ?? 'TWD')
   const is_crypto = is_new ? new_type === 'CRYPTO' : holding?.type === 'CRYPTO'
+  // Crypto trades against USDT pairs
+  const unit = is_crypto ? 'USDT' : currency
   const final_symbol = is_new ? new_symbol : symbol
 
   const settle_date = settle_override ?? default_settle(trade_date, currency)
@@ -101,11 +131,10 @@ export function TradeForm({ holdings, accounts, submitting, on_submit }: Props) 
   const q = parse_num(quantity)
   const p = parse_num(price)
   const f = parse_num(fee) ?? 0
-  const t = parse_num(tax) ?? 0
+  const t = is_crypto ? 0 : (parse_num(tax) ?? 0)
+  const gross = action !== 'DIVIDEND' && q != null && p != null && !Number.isNaN(q * p) ? q * p : null
   const computed =
-    action !== 'DIVIDEND' && q != null && p != null && !Number.isNaN(q + p + f + t)
-      ? round_amount(action === 'BUY' ? q * p + f + t : q * p - f - t, currency)
-      : null
+    gross != null && !Number.isNaN(f + t) ? round_amount(action === 'BUY' ? gross + f + t : gross - f - t, currency) : null
   const amount_value = parse_num(amount) ?? computed
 
   const change_broker = (b: string) => {
@@ -133,7 +162,7 @@ export function TradeForm({ holdings, accounts, submitting, on_submit }: Props) 
     if (!parse_compact(trade_date)) problems.push('請選擇成交日')
     if (!parse_compact(settle_date)) problems.push('請選擇交割日')
     if (action !== 'DIVIDEND' && !(q != null && q > 0)) problems.push('數量必須大於 0')
-    if (action !== 'DIVIDEND' && !(p != null && p > 0)) problems.push('價格必須大於 0')
+    if (action !== 'DIVIDEND' && !(p != null && p > 0)) problems.push('成交價必須大於 0')
     if ([f, t].some((v) => Number.isNaN(v) || v < 0)) problems.push('手續費 / 稅必須是非負數')
     if (amount_value == null || Number.isNaN(amount_value) || amount_value <= 0) problems.push('金額必須大於 0')
     if (!cash_account) problems.push(`accounts 尚未設定「${broker}」的交割帳戶 (broker 欄)`)
@@ -148,7 +177,7 @@ export function TradeForm({ holdings, accounts, submitting, on_submit }: Props) 
       quantity: q ?? '',
       price: p ?? '',
       fee: parse_num(fee) ?? '',
-      tax: parse_num(tax) ?? '',
+      tax: is_crypto ? '' : (parse_num(tax) ?? ''),
       amount: amount_value!,
       cash_account,
       settle_date,
@@ -237,37 +266,51 @@ export function TradeForm({ holdings, accounts, submitting, on_submit }: Props) 
 
       {action !== 'DIVIDEND' && (
         <div className="grid grid-cols-2 gap-3">
-          <Field label="數量" hint={is_crypto && action === 'BUY' ? '實際到帳數量 (扣除手續費後)' : undefined}>
+          <Field
+            label={is_crypto ? '成交數量' : '成交股數'}
+            hint={is_crypto && action === 'BUY' ? '實際到帳數量 (扣除手續費後)' : undefined}
+          >
             <NumberInput value={quantity} onChange={(e) => set_quantity(e.target.value)} />
           </Field>
-          <Field label={`價格 (${currency})`}>
+          <Field label={`成交價 (${unit})`}>
             <NumberInput value={price} onChange={(e) => set_price(e.target.value)} />
-          </Field>
-          <Field label="手續費">
-            <NumberInput value={fee} onChange={(e) => set_fee(e.target.value)} placeholder="0" />
-          </Field>
-          <Field label="交易稅">
-            <NumberInput value={tax} onChange={(e) => set_tax(e.target.value)} placeholder="0" />
           </Field>
         </div>
       )}
 
-      <Field
-        label={`${action === 'BUY' ? '實付' : '實收'}金額 (${currency})`}
-        hint={
-          action === 'DIVIDEND'
-            ? '實際入帳金額 (扣除預扣稅後)'
-            : is_crypto && action === 'BUY'
-              ? '花費的 USDT (委託價值)。留空則自動計算'
-              : '留空則自動計算；可改成券商 App 上的實際金額'
-        }
-      >
-        <NumberInput
-          value={amount}
-          onChange={(e) => set_amount(e.target.value)}
-          placeholder={computed != null ? String(computed) : ''}
-        />
-      </Field>
+      {/* Vertical calculation: gross ± fee ± tax = net amount */}
+      <div className="rounded-lg border border-slate-700 px-3 py-2 text-sm tabular-nums">
+        <p className="mb-1 text-xs text-slate-500">金額 ({unit})</p>
+        {action !== 'DIVIDEND' && (
+          <>
+            <CalcRow sign="" label="成交價金" sub="成交數量 × 成交價">
+              <span className="px-3 text-slate-200">{gross != null ? fmt_money(gross, currency) : '—'}</span>
+            </CalcRow>
+            <CalcRow sign={action === 'BUY' ? '+' : '−'} label="手續費" sub={is_crypto ? '以幣扣除時換算成 USDT' : undefined}>
+              <NumberInput value={fee} onChange={(e) => set_fee(e.target.value)} placeholder="0" className={CALC_INPUT} />
+            </CalcRow>
+            {!is_crypto && (
+              <CalcRow sign={action === 'BUY' ? '+' : '−'} label="交易稅">
+                <NumberInput value={tax} onChange={(e) => set_tax(e.target.value)} placeholder="0" className={CALC_INPUT} />
+              </CalcRow>
+            )}
+            <div className="my-1.5 border-t border-slate-600" />
+          </>
+        )}
+        <CalcRow
+          sign={action === 'DIVIDEND' ? '' : '='}
+          label={action === 'BUY' ? '應付金額' : action === 'SELL' ? '應收金額' : '入帳金額'}
+          sub={action === 'DIVIDEND' ? '扣除預扣稅後' : '留空則用試算結果'}
+          strong
+        >
+          <NumberInput
+            value={amount}
+            onChange={(e) => set_amount(e.target.value)}
+            placeholder={computed != null ? String(computed) : ''}
+            className={CALC_INPUT}
+          />
+        </CalcRow>
+      </div>
 
       <p className="text-sm text-slate-400">
         {cash_sign}帳戶：
@@ -291,7 +334,7 @@ export function TradeForm({ holdings, accounts, submitting, on_submit }: Props) 
               <br />
             </>
           )}
-          {cash_account} 於 {settle_date || '—'} {cash_sign} {fmt_money(amount_value, currency)} {currency}
+          {cash_account} 於 {settle_date || '—'} {cash_sign} {fmt_money(amount_value, currency)} {unit}
         </p>
       )}
 

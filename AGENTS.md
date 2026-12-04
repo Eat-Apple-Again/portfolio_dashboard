@@ -262,11 +262,11 @@ add_trade.record:
   account: string                 # 必填；必須存在於 holdings.account
   action: BUY | SELL | DIVIDEND
   symbol: string                  # 必填
-  quantity: number >= 0           # BUY / SELL 必填且 > 0
-  price: number >= 0              # BUY / SELL 必填且 > 0
-  fee: number >= 0                # 選填
-  tax: number >= 0                # 選填
-  amount: number > 0              # 必填；實付 (買)/ 實收 (賣、股利)
+  quantity: number >= 0           # BUY / SELL 必填且 > 0；加密貨幣買進填扣除手續費後的實際到帳數量
+  price: number >= 0              # BUY / SELL 必填且 > 0 (成交價；加密貨幣以 USDT 計)
+  fee: number >= 0                # 選填；加密貨幣以幣扣除時換算成 USDT 填入
+  tax: number >= 0                # 選填；加密貨幣不使用
+  amount: number > 0              # 必填；應付 (買)/ 應收 (賣)/ 入帳 (股利)，前端預設 數量×成交價 ± 手續費 ± 稅
   note: string                    # 選填；以 = + - @ 開頭會被存成純文字
   new_holding:                    # 僅 BUY 且 symbol 不在該帳戶 holdings 時必填；已存在時不可附
     type: TW_STOCK | US_STOCK | CRYPTO

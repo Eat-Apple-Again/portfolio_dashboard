@@ -14,7 +14,15 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 }
 
 export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input type="text" autoComplete="off" spellCheck={false} {...props} className={INPUT_CLASS} />
+  return (
+    <input
+      type="text"
+      autoComplete="off"
+      spellCheck={false}
+      {...props}
+      className={props.className ? `${INPUT_CLASS} ${props.className}` : INPUT_CLASS}
+    />
+  )
 }
 
 export function NumberInput(props: InputHTMLAttributes<HTMLInputElement>) {
