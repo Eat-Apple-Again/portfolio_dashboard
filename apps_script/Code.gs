@@ -1,11 +1,11 @@
 /**
  * Portfolio Dashboard - Google Apps Script backend.
- * Reads holdings / accounts / trades / transfers, fetches Yahoo Finance quotes server-side (avoids browser CORS),
- * and appends new trades / transfers after strict validation.
+ * Reads holdings / accounts / trades / transfers / moves, fetches Yahoo Finance quotes server-side (avoids browser CORS),
+ * and appends new trades / transfers / moves after strict validation.
  * Auth: POST body {"token": "<API_TOKEN>"}; the token lives in Script Properties, never in code or URLs.
  */
 
-const SHEET = { holdings: 'holdings', accounts: 'accounts', trades: 'trades', transfers: 'transfers', presets: 'presets' };
+const SHEET = { holdings: 'holdings', accounts: 'accounts', trades: 'trades', transfers: 'transfers', moves: 'moves', presets: 'presets' };
 const HISTORY_INTERVALS = ['1d', '1mo'];
 const YAHOO_TYPES = ['TW_STOCK', 'US_STOCK', 'FX'];
 const TRADE_ACTIONS = ['BUY', 'SELL', 'DIVIDEND'];
@@ -53,6 +53,8 @@ function handle_(body) {
         return with_lock_(() => add_trade_(body.record || {}));
       case 'add_transfer':
         return with_lock_(() => add_transfer_(body.record || {}));
+      case 'add_move':
+        return with_lock_(() => add_move_(body.record || {}));
       default:
         return { ok: false, error: 'unknown action' };
     }
@@ -98,6 +100,7 @@ function get_all_() {
     quantity: num_(r.quantity),
     price: num_(r.price),
     fee: num_(r.fee),
+    fee_currency: str_(r.fee_currency).toUpperCase(),
     tax: num_(r.tax),
     amount: num_(r.amount),
     cash_account: str_(r.cash_account),
@@ -112,6 +115,20 @@ function get_all_() {
     to_account: str_(r.to_account),
     amount: num_(r.amount),
     to_amount: num_(r.to_amount),
+    fee: num_(r.fee),
+    price: num_(r.price),
+    to_fee: num_(r.to_fee),
+    note: str_(r.note),
+  }));
+
+  // Optional sheet: holdings moved between holding accounts (e.g. exchange -> cold wallet)
+  const moves = read_optional_rows_(SHEET.moves).map((r) => ({
+    id: str_(r.id),
+    datetime: date_cell_(r.datetime),
+    from_account: str_(r.from_account),
+    to_account: str_(r.to_account),
+    symbol: str_(r.symbol),
+    quantity: num_(r.quantity),
     fee: num_(r.fee),
     note: str_(r.note),
   }));
@@ -132,6 +149,7 @@ function get_all_() {
     accounts,
     trades,
     transfers,
+    moves,
     presets,
     quotes: fetch_yahoo_quotes_(yahoo_ids),
   };
@@ -282,6 +300,10 @@ function add_trade_(r) {
   const cash_account = settlement_account_(accounts, account);
   if (!cash_account) fail_(`accounts 中沒有 broker 為「${account}」的交割帳戶`);
 
+  // Fee paid in the coin itself (crypto); blank means the cash currency
+  const fee_currency = str_(r.fee_currency).toUpperCase();
+  if (fee_currency && fee_currency !== symbol.toUpperCase()) fail_(`fee_currency 只能留空或填 ${symbol}`);
+
   const record = {
     id: id_(r.id),
     trade_date: date_(r.trade_date, 'trade_date'),
@@ -298,6 +320,8 @@ function add_trade_(r) {
     note: note_(r.note),
     created_at: new Date(),
   };
+  // Only sent when used, so sheets without the column keep working
+  if (fee_currency) record.fee_currency = fee_currency;
 
   // New symbol: opening position of 0 so the BUY builds it up from the start date
   if (new_holding) append_record_(SHEET.holdings, new_holding, {});
@@ -361,7 +385,64 @@ function add_transfer_(r) {
     note: note_(r.note),
     created_at: new Date(),
   };
+  // Exchange details; only sent when used, so sheets without these columns keep working
+  if (cross_currency) {
+    const price = amount_(r.price, 'price', false);
+    const to_fee = amount_(r.to_fee, 'to_fee', false);
+    if (price !== '') record.price = price;
+    if (to_fee !== '') record.to_fee = to_fee;
+  }
   append_record_(SHEET.transfers, record, { datetime: 'yyyymmdd hhmmss', created_at: 'yyyy-mm-dd hh:mm:ss' });
+  return { ok: true, id: record.id };
+}
+
+/** Moves a holding to another holding account; a missing destination row is created with quantity 0 */
+function add_move_(r) {
+  const holdings = read_rows_(SHEET.holdings);
+  const from = str_(r.from_account);
+  const to = note_(r.to_account).slice(0, 50);
+  const symbol = str_(r.symbol);
+  if (!to || /^'/.test(to)) fail_('請填寫轉入帳戶');
+  if (from === to) fail_('轉出與轉入帳戶不可相同');
+
+  const find = (account) => holdings.find((h) => str_(h.account) === account && str_(h.symbol) === symbol);
+  const source = find(from);
+  if (!source) fail_(`holdings 中找不到 ${from} / ${symbol}`);
+
+  const quantity = amount_(r.quantity, 'quantity', true);
+  const fee = amount_(r.fee, 'fee', false);
+  if (fee !== '' && fee >= quantity) fail_('手續費必須小於轉出數量');
+
+  const record = {
+    id: id_(r.id),
+    datetime: datetime_(r.datetime, 'datetime'),
+    from_account: from,
+    to_account: to,
+    symbol,
+    quantity,
+    fee,
+    note: note_(r.note),
+    created_at: new Date(),
+  };
+
+  // Validate the moves sheet (and duplicate id) before touching holdings
+  append_record_(SHEET.moves, record, { datetime: 'yyyymmdd hhmmss', created_at: 'yyyy-mm-dd hh:mm:ss' });
+  if (!find(to)) {
+    append_record_(
+      SHEET.holdings,
+      {
+        type: str_(source.type).toUpperCase(),
+        symbol,
+        quote_id: str_(source.quote_id),
+        name: str_(source.name),
+        quantity: 0,
+        avg_cost: 0,
+        currency: str_(source.currency).toUpperCase(),
+        account: to,
+      },
+      {}
+    );
+  }
   return { ok: true, id: record.id };
 }
 
@@ -501,6 +582,7 @@ function test_run() {
       accounts: res.accounts && res.accounts.length,
       trades: res.trades && res.trades.length,
       transfers: res.transfers && res.transfers.length,
+      moves: res.moves && res.moves.length,
     })
   );
 }

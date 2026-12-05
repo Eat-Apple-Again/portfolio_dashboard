@@ -1,5 +1,6 @@
 import { fmt_compact_date, fmt_compact_datetime, to_ts } from '../lib/dates'
 import { fmt_money, fmt_qty } from '../lib/format'
+import { cash_currency_label } from '../lib/portfolio'
 import type { SheetData } from '../types'
 import { SectionCard } from './section_card'
 
@@ -14,13 +15,15 @@ interface Row {
   detail: string
 }
 
-/** Latest trades and transfers, for checking what was just recorded */
+/** Latest trades, transfers and moves, for checking what was just recorded */
 export function RecentRecords({ sheet, hide }: { sheet: SheetData; hide: boolean }) {
   const currency_of = new Map(sheet.accounts.map((a) => [a.account, a.currency]))
+  const accounts_by_name = new Map(sheet.accounts.map((a) => [a.account, a]))
 
   const rows: Row[] = [
     ...sheet.trades.map((t) => {
-      const cur = currency_of.get(t.cash_account) ?? ''
+      const acc = accounts_by_name.get(t.cash_account)
+      const cur = acc ? cash_currency_label(acc) : ''
       return {
         key: `t:${t.id || t.trade_date}`,
         ts: to_ts(t.trade_date) ?? 0,
@@ -30,7 +33,21 @@ export function RecentRecords({ sheet, hide }: { sheet: SheetData; hide: boolean
       }
     }),
     ...sheet.transfers.map((tr) => {
-      const cur = currency_of.get(tr.from_account || tr.to_account) ?? ''
+      const acc = accounts_by_name.get(tr.from_account || tr.to_account)
+      const cur = acc ? cash_currency_label(acc) : ''
+      // Currency buys / sells entered from the trade form carry a price
+      if (tr.price != null && tr.from_account && tr.to_account) {
+        const buy = currency_of.get(tr.to_account) !== 'TWD'
+        const foreign = accounts_by_name.get(buy ? tr.to_account : tr.from_account)
+        const label = foreign ? cash_currency_label(foreign) : ''
+        return {
+          key: `x:${tr.id || tr.datetime}`,
+          ts: to_ts(tr.datetime) ?? 0,
+          date_only: false,
+          title: `${buy ? '買進' : '賣出'} ${label} × ${fmt_qty(buy ? tr.to_amount : tr.amount, hide)}`,
+          detail: `${buy ? tr.from_account : tr.to_account}・成交價 ${tr.price}${tr.note ? `・${tr.note}` : ''}`,
+        }
+      }
       const kind = !tr.from_account ? '收入' : !tr.to_account ? '支出' : '轉帳'
       return {
         key: `x:${tr.id || tr.datetime}`,
@@ -40,6 +57,13 @@ export function RecentRecords({ sheet, hide }: { sheet: SheetData; hide: boolean
         detail: `${fmt_money(tr.amount, cur, hide)} ${cur}${tr.note ? `・${tr.note}` : ''}`,
       }
     }),
+    ...(sheet.moves ?? []).map((m) => ({
+      key: `m:${m.id || m.datetime}`,
+      ts: to_ts(m.datetime) ?? 0,
+      date_only: false,
+      title: `轉帳 ${m.symbol} × ${fmt_qty(m.quantity, hide)}`,
+      detail: `${m.from_account} → ${m.to_account}${m.fee ? `・手續費 ${fmt_qty(m.fee, hide)}` : ''}${m.note ? `・${m.note}` : ''}`,
+    })),
   ]
     .sort((a, b) => b.ts - a.ts)
     .slice(0, LIMIT)

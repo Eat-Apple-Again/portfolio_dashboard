@@ -43,6 +43,9 @@
 |---|---|---|---|
 | 券商 / 交易所內的現金 | `BROKER` / `EXCHANGE` | 空白 (帳戶名稱與 `holdings.account` 相同) 或填持股帳戶名稱 | 空白 |
 | 台幣入金用的交易所 (換成 USDT 再轉到別的交易所) | `EXCHANGE`，`currency` = `TWD` | 空白 (填了會搶走該交易所的交割) | 目的交易所名稱 |
+| 同一入金交易所的 USDT 餘額 | `EXCHANGE`，`currency` = `USD` | 空白 | 目的交易所名稱 |
+| 冷錢包 | 不需要 `accounts` 列；只在 `holdings` 有列 | | |
+| 外幣帳戶 (買美金、USDT) | 與對應台幣帳戶同名稱前綴 (`_` 之前)，如 `銀行C_台幣` / `銀行C_美金` | | |
 | 某券商的交割銀行帳戶 | `BANK` | 該持股帳戶名稱 (每個持股帳戶只能有一個) | 空白 |
 | 等著投入某部位的錢 | `BANK` | 空白 | 該持股帳戶名稱 |
 | 尚未決定用途的投資儲備 | `BANK` | 空白 | 儲備名稱，如 `總儲備` |
@@ -78,7 +81,7 @@
 **使用者操作**：建立新的 Google 試算表 (私人，不要共用)，建立分頁並貼上標題列 (見 §4 Sheet schema)。
 
 **驗收截圖**：每個分頁的第 1 列與底部分頁列 (此時還沒有資料，可以安心截圖)。
-- [ ] 分頁名稱完全符合，全小寫：`holdings`、`accounts`、`trades`、`transfers`(`presets` 選填)
+- [ ] 分頁名稱完全符合，全小寫：`holdings`、`accounts`、`trades`、`transfers`(`presets`、`moves` 選填)
 - [ ] 標題拼字完全一致、沒有前後空白、沒有合併儲存格
 - [ ] `holdings` 的 `symbol` 欄已設為「格式 → 數值 → 純文字」
 
@@ -169,7 +172,7 @@
 
 ```
 fetch_sheet (src/lib/api.ts)
-  → replay(sheet, now)             期初 + trades (持股看 trade_date、現金看 settle_date)+ transfers
+  → replay(sheet, now)             期初 + trades (持股看 trade_date、現金看 settle_date)+ moves (與 trades 依時間交錯)+ transfers
   → build_portfolio(...)           報價、分組、交割款不足提醒      → 總覽
   → build_history(...)             每天重播 + 歷史收盤價            → 走勢
   → build_forecast_data + simulate                                  → 試算
@@ -224,16 +227,30 @@ accounts:            # 起始日的現金
     cash_split: "總覽現金 = 待投入 (invest_bucket 非 null) + 緊急預備金 (note) + 其他現金；待投入依 bucket 所屬持股帳戶的 holdings.type 分市場，同市場合併"
 
 trades:              # 由 App / API 寫入
-  columns: [id, trade_date, account, action, symbol, quantity, price, fee, tax, amount, cash_account, settle_date, note, created_at]
+  columns: [id, trade_date, account, action, symbol, quantity, price, fee, fee_currency, tax, amount, cash_account, settle_date, note, created_at]
   formats: { trade_date: YYYYMMDD, settle_date: YYYYMMDD }
   enums: { action: [BUY, SELL, DIVIDEND] }
+  notes:
+    fee_currency: "空白 = 手續費以現金計 (已含在 amount)；填 symbol = 以幣扣除，持股變動 = quantity ∓ fee，amount 不含手續費。欄位只在使用時需要"
 
 transfers:           # 由 App / API 寫入
-  columns: [id, datetime, from_account, to_account, amount, to_amount, fee, note, created_at]
+  columns: [id, datetime, from_account, to_account, amount, to_amount, fee, price, to_fee, note, created_at]
   formats: { datetime: "YYYYMMDD HHMMSS" }
   notes:
     from_account_empty: 收入
     to_account_empty: 支出
+    balances: "from 扣 amount + fee；to 加 to_amount (跨幣別) 或 amount"
+    price: "買賣外幣的成交價：1 單位外幣 = price TWD；有值代表由交易分頁的外幣買賣寫入，明細顯示為匯率"
+    to_fee: "跨幣別時轉入端扣的手續費，已從 to_amount 扣除，只供明細顯示"
+    fx_trade: "交易分頁選台幣帳戶 (有同前綴外幣帳戶，見 fx_targets) 時，買進 = 台幣 → 外幣、賣出 = 外幣 → 台幣"
+
+moves:               # 選填，由 App 寫入；加密貨幣在持股帳戶之間轉帳 (如交易所 → 冷錢包)，畫面上屬於「轉帳」
+  columns: [id, datetime, from_account, to_account, symbol, quantity, fee, note, created_at]
+  formats: { datetime: "YYYYMMDD HHMMSS" }
+  notes:
+    quantity: "from 扣 quantity，to 加 quantity − fee (fee 以該幣計)"
+    cost: "成本依 from 的均價隨數量移轉；手續費使總成本不變、數量變少"
+    to_account: "holdings 中沒有該帳戶 / 標的時，API 會自動新增數量 0 的列
 
 presets:             # 選填，記一筆的快速備註
   columns: [kind, note]
@@ -249,10 +266,11 @@ presets:             # 選填，記一筆的快速備註
 
 | action | body | 回應 |
 |---|---|---|
-| `get`(預設) | `{"token", "action": "get"}` | `holdings`、`accounts`、`trades`、`transfers`、`presets`、`quotes`、`updated_at` |
+| `get`(預設) | `{"token", "action": "get"}` | `holdings`、`accounts`、`trades`、`transfers`、`moves`、`presets`、`quotes`、`updated_at` |
 | `history` | `{"token", "action": "history", "start": "YYYYMMDD", "interval": "1d" \| "1mo"}` | `series: { [quote_id]: [["YYYY-MM-DD", close], ...] }`(只含 Yahoo 標的；加密貨幣由前端向 OKX 取得) |
 | `add_trade` | `{"token", "action": "add_trade", "record": {...}}` | `{"ok": true, "id"}` |
 | `add_transfer` | `{"token", "action": "add_transfer", "record": {...}}` | `{"ok": true, "id"}` |
+| `add_move` | `{"token", "action": "add_move", "record": {...}}` | `{"ok": true, "id"}` |
 
 ```yaml
 add_trade.record:
@@ -262,11 +280,12 @@ add_trade.record:
   account: string                 # 必填；必須存在於 holdings.account
   action: BUY | SELL | DIVIDEND
   symbol: string                  # 必填
-  quantity: number >= 0           # BUY / SELL 必填且 > 0；加密貨幣買進填扣除手續費後的實際到帳數量
+  quantity: number >= 0           # BUY / SELL 必填且 > 0 (成交數量)
   price: number >= 0              # BUY / SELL 必填且 > 0 (成交價；加密貨幣以 USDT 計)
-  fee: number >= 0                # 選填；加密貨幣以幣扣除時換算成 USDT 填入
+  fee: number >= 0                # 選填
+  fee_currency: string            # 選填；空白或 symbol (手續費以幣扣除)
   tax: number >= 0                # 選填；加密貨幣不使用
-  amount: number > 0              # 必填；應付 (買)/ 應收 (賣)/ 入帳 (股利)，前端預設 數量×成交價 ± 手續費 ± 稅
+  amount: number > 0              # 必填；應付 (買)/ 應收 (賣)/ 入帳 (股利)，前端預設 數量×成交價 ± 手續費 (以現金計時) ± 稅
   note: string                    # 選填；以 = + - @ 開頭會被存成純文字
   new_holding:                    # 僅 BUY 且 symbol 不在該帳戶 holdings 時必填；已存在時不可附
     type: TW_STOCK | US_STOCK | CRYPTO
@@ -282,6 +301,18 @@ add_transfer.record:
   amount: number > 0              # 轉出金額 (from_account 的幣別)
   to_amount: number               # 跨幣別時必填 (轉入帳戶實收金額)
   fee: number >= 0                # 選填，從 from_account 扣
+  price: number >= 0              # 選填，僅跨幣別 (成交匯率)
+  to_fee: number >= 0             # 選填，僅跨幣別 (轉入端手續費，已從 to_amount 扣除)
+  note: string
+
+add_move.record:
+  id: UUID v4
+  datetime: "YYYYMMDD HHMMSS"
+  from_account: string            # 必填；holdings 中須有 from_account / symbol
+  to_account: string              # 必填；不存在時自動新增 holdings 列 (數量 0)
+  symbol: string
+  quantity: number > 0            # 轉出數量
+  fee: number >= 0                # 選填，網路手續費 (以該幣計)，須小於 quantity
   note: string
 ```
 

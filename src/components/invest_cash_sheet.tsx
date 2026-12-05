@@ -63,13 +63,12 @@ export function InvestCashSheet({ portfolio, hide, on_close }: Props) {
 }
 
 function AccountRow({ a, hide }: { a: AccountBalance; hide: boolean }) {
-  const cur = a.account.currency
   const label = cash_currency_label(a.account)
   return (
     <li className="flex justify-between gap-3 py-1.5 text-xs">
       <span className="truncate text-slate-400">{a.account.account}</span>
       <span className="shrink-0 tabular-nums text-slate-300">
-        {fmt_money(a.available, cur, hide)} {label}
+        {fmt_money(a.available, label, hide)} {label}
       </span>
     </li>
   )

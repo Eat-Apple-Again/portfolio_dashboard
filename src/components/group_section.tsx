@@ -118,7 +118,6 @@ interface CashRowProps {
 
 /** Broker / exchange cash, e.g. brokerage USD cash or exchange USDT; opens its statement */
 function CashRow({ a, group, hide, on_select }: CashRowProps) {
-  const cur = a.account.currency
   const unit = cash_currency_label(a.account)
   const base = unit === 'USDT' ? unit : `現金 (${unit})`
   // Cash from another account (e.g. a TWD on-ramp exchange) is named explicitly
@@ -136,11 +135,11 @@ function CashRow({ a, group, hide, on_select }: CashRowProps) {
           <p className="truncate font-medium text-slate-300">{label}</p>
           {pending && (
             <p className="truncate text-xs text-amber-400">
-              待交割 {fmt_signed_money(a.pending, cur, hide)}・可用 {fmt_money(a.available, cur, hide)}
+              待交割 {fmt_signed_money(a.pending, unit, hide)}・可用 {fmt_money(a.available, unit, hide)}
             </p>
           )}
         </div>
-        <p className="text-right tabular-nums @2xl:col-start-6">{fmt_money(a.balance, cur, hide)}</p>
+        <p className="text-right tabular-nums @2xl:col-start-6">{fmt_money(a.balance, unit, hide)}</p>
       </button>
     </li>
   )

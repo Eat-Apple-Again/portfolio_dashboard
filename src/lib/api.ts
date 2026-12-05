@@ -1,4 +1,4 @@
-import type { Credentials, NewTrade, NewTransfer, QuoteMap, SheetData } from '../types'
+import type { Credentials, NewMove, NewTrade, NewTransfer, QuoteMap, SheetData } from '../types'
 
 const OKX_TICKER_URL = 'https://www.okx.com/api/v5/market/ticker?instId='
 
@@ -44,6 +44,7 @@ export async function fetch_sheet(credentials: Credentials, signal?: AbortSignal
     throw new ApiError('Apps Script 版本過舊：請貼上最新的 Code.gs，並在「管理部署作業」部署新版本')
   }
   data.presets ??= []
+  data.moves ??= []
   return data
 }
 
@@ -53,6 +54,10 @@ export function add_trade(credentials: Credentials, record: NewTrade) {
 
 export function add_transfer(credentials: Credentials, record: NewTransfer) {
   return call_api<{ id: string }>(credentials, { action: 'add_transfer', record })
+}
+
+export function add_move(credentials: Credentials, record: NewMove) {
+  return call_api<{ id: string }>(credentials, { action: 'add_move', record })
 }
 
 interface OkxTicker {

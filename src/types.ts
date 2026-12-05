@@ -44,6 +44,8 @@ export interface Trade {
   quantity: number | null
   price: number | null
   fee: number | null
+  /** Blank: fee in the cash currency (already in amount); the symbol: fee paid in the coin, reducing quantity */
+  fee_currency: string
   tax: number | null
   amount: number | null
   cash_account: string
@@ -57,7 +59,26 @@ export interface Transfer {
   from_account: string
   to_account: string
   amount: number | null
+  /** Net amount credited to to_account (cross-currency) */
   to_amount: number | null
+  /** Charged to from_account on top of amount */
+  fee: number | null
+  /** Cross-currency: quoted rate, 1 unit of the non-TWD side in TWD (else from per to) */
+  price: number | null
+  /** Cross-currency: fee taken on the receiving side, already excluded from to_amount */
+  to_fee: number | null
+  note: string
+}
+
+/** Holding moved between holding accounts, e.g. exchange -> cold wallet; fee is paid in the asset */
+export interface Move {
+  id: string
+  datetime: string | null
+  from_account: string
+  to_account: string
+  symbol: string
+  /** Leaves from_account; to_account receives quantity - fee */
+  quantity: number | null
   fee: number | null
   note: string
 }
@@ -77,6 +98,7 @@ export interface SheetData {
   accounts: Account[]
   trades: Trade[]
   transfers: Transfer[]
+  moves: Move[]
   presets: Preset[]
   quotes: QuoteMap
 }
@@ -210,6 +232,7 @@ export interface NewTrade {
   quantity: number | ''
   price: number | ''
   fee: number | ''
+  fee_currency: string
   tax: number | ''
   amount: number
   cash_account: string
@@ -225,6 +248,19 @@ export interface NewTransfer {
   to_account: string
   amount: number
   to_amount: number | ''
+  fee: number | ''
+  price: number | ''
+  to_fee: number | ''
+  note: string
+}
+
+export interface NewMove {
+  id: string
+  datetime: string
+  from_account: string
+  to_account: string
+  symbol: string
+  quantity: number
   fee: number | ''
   note: string
 }

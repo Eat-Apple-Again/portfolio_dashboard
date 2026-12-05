@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { to_ts } from '../lib/dates'
 import { fmt_money, fmt_price, fmt_qty, fmt_signed_money } from '../lib/format'
-import { build_statement, type StatementRow } from '../lib/portfolio'
+import { build_statement, cash_currency_label, type StatementRow } from '../lib/portfolio'
 import type { AccountBalance, CashEntry } from '../types'
 import { Segmented } from './form_fields'
 import { ACCOUNT_TYPE_LABEL } from './section_meta'
@@ -33,7 +33,7 @@ export function AccountSheet({ account: a, hide, on_close }: Props) {
   // Periods are relative to when the sheet was opened
   const [now] = useState(() => new Date())
   const acc = a.account
-  const cur = acc.currency
+  const cur = cash_currency_label(acc)
   const rows = useMemo(() => build_statement(a), [a])
 
   const [from, to] = period_range(period, now)

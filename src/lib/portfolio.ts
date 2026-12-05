@@ -6,6 +6,7 @@ import type {
   Holding,
   InvestCash,
   InvestType,
+  Move,
   Portfolio,
   Position,
   PriceSource,
@@ -142,6 +143,48 @@ export function replay(data: Omit<SheetData, 'quotes' | 'updated_at'>, now: numb
     .map((t) => ({ t, ts: to_ts(t.trade_date) }))
     .sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0))
 
+  // Moves interleave with trades by time so average costs follow the real order
+  const first_open = Math.min(...[...opening.values()].filter((v) => v > 0))
+  const moves = (data.moves ?? [])
+    .map((m) => ({ m, ts: to_ts(m.datetime) }))
+    .filter(({ m, ts }) => {
+      if (ts == null || m.quantity == null) {
+        warnings.push(`moves「${m.from_account} → ${m.to_account} ${m.symbol}」缺少 datetime 或 quantity，已略過`)
+        return false
+      }
+      return ts <= now && ts >= first_open
+    })
+    .sort((a, b) => a.ts! - b.ts!)
+  let next_move = 0
+  const apply_moves_until = (until: number) => {
+    while (next_move < moves.length && moves[next_move].ts! <= until) apply_move(moves[next_move++].m)
+  }
+  const apply_move = (m: Move) => {
+    const label = `${m.from_account} → ${m.to_account} ${m.symbol}`
+    const src = positions.get(pos_key(m.from_account, m.symbol))
+    if (!src) {
+      warnings.push(`moves「${label}」在 holdings 中找不到轉出標的`)
+      return
+    }
+    let dst = positions.get(pos_key(m.to_account, m.symbol))
+    if (!dst) {
+      dst = { holding: { ...src.holding, account: m.to_account, quantity: 0, avg_cost: 0 }, qty: 0, cost: 0 }
+      positions.set(pos_key(m.to_account, m.symbol), dst)
+    }
+    const qty = m.quantity ?? 0
+    // Cost follows the coins; the network fee shrinks quantity, so the destination average rises
+    const moved_cost = src.cost != null && src.qty > EPS ? (src.cost / src.qty) * qty : null
+    src.qty -= qty
+    src.cost = moved_cost == null ? src.cost : src.cost! - moved_cost
+    dst.qty += qty - (m.fee ?? 0)
+    dst.cost = dst.cost == null || moved_cost == null ? null : dst.cost + moved_cost
+    if (src.qty < -EPS) warnings.push(`moves「${label}」轉出數量超過持有數量`)
+    if (Math.abs(src.qty) < EPS) {
+      src.qty = 0
+      src.cost = 0
+    }
+  }
+
   for (const [i, { t, ts }] of trades.entries()) {
     const label = `${t.account} ${t.symbol}`
     if (ts == null || t.amount == null) {
@@ -149,6 +192,7 @@ export function replay(data: Omit<SheetData, 'quotes' | 'updated_at'>, now: numb
       continue
     }
     if (ts > now) continue
+    apply_moves_until(ts - 1)
 
     const start = opening.get(t.cash_account)
     const cash_state = cash.get(t.cash_account)
@@ -160,7 +204,9 @@ export function replay(data: Omit<SheetData, 'quotes' | 'updated_at'>, now: numb
     // Position: only trades on/after the start date (earlier ones are already in holdings)
     if (ts >= start && (t.action === 'BUY' || t.action === 'SELL')) {
       const p = positions.get(pos_key(t.account, t.symbol))
-      const qty = t.quantity ?? 0
+      // A fee paid in the coin comes out of the quantity, not the cash amount
+      const coin_fee = t.fee_currency && t.fee_currency === t.symbol.toUpperCase() ? (t.fee ?? 0) : 0
+      const qty = (t.quantity ?? 0) + (t.action === 'BUY' ? -coin_fee : coin_fee)
       if (!p) {
         warnings.push(`trades「${label}」在 holdings 中找不到對應標的`)
       } else if (t.action === 'BUY') {
@@ -206,6 +252,8 @@ export function replay(data: Omit<SheetData, 'quotes' | 'updated_at'>, now: numb
     }
   }
 
+  apply_moves_until(now)
+
   for (const [i, tr] of data.transfers.entries()) {
     const ts = to_ts(tr.datetime)
     const label = `${tr.from_account || '收入'} → ${tr.to_account || '支出'}`
@@ -221,7 +269,7 @@ export function replay(data: Omit<SheetData, 'quotes' | 'updated_at'>, now: numb
       warnings.push(`transfers「${label}」的帳戶不在 accounts 中`)
       continue
     }
-    const rate = tr.to_amount && tr.to_amount !== tr.amount ? tr.amount / tr.to_amount : null
+    const rate = tr.price ?? (tr.to_amount && tr.to_amount !== tr.amount ? tr.amount / tr.to_amount : null)
     const base = { ts, pending: false, symbol: '', quantity: null, rate, note: tr.note }
     if (from && ts >= opening.get(tr.from_account)!) {
       const delta = -(tr.amount + (tr.fee ?? 0))
@@ -244,7 +292,7 @@ export function replay(data: Omit<SheetData, 'quotes' | 'updated_at'>, now: numb
         kind: from ? 'TRANSFER_IN' : 'INCOME',
         delta,
         counterparty: tr.from_account,
-        fee: null,
+        fee: tr.to_fee,
       })
     }
   }
@@ -442,6 +490,16 @@ function broker_home(a: Account): string {
 /** Currency shown for an account's cash; exchange USD is held as USDT */
 export function cash_currency_label(a: Account): string {
   return a.type === 'EXCHANGE' && a.currency === 'USD' ? 'USDT' : a.currency
+}
+
+/**
+ * Foreign-currency accounts a TWD account can buy into: same name prefix before "_", different currency
+ * (e.g. 銀行C_台幣 -> 銀行C_美金, 交易所B -> 交易所B_USDT)
+ */
+export function fx_targets(a: Account, accounts: Account[]): Account[] {
+  if (a.currency !== 'TWD') return []
+  const prefix = (name: string) => name.split('_')[0]
+  return accounts.filter((b) => b.currency !== 'TWD' && prefix(b.account) === prefix(a.account))
 }
 
 /**

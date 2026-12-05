@@ -2,7 +2,7 @@
  * Note templates from the `presets` sheet:
  *   {prev_month} -> previous month as YYYY.MM   (Salary({prev_month}) -> Salary(2026.09))
  *   {roc_ym}     -> current ROC year + month    ({roc_ym}房租 -> 11510房租)
- *   {rate}       -> exchange rate of the entered amounts, 3 decimals
+ *   {rate}       -> quoted exchange rate, 3 decimals
  */
 export function expand_note(template: string, now: Date, rate: number | null): string {
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)

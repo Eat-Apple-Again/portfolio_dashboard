@@ -12,12 +12,12 @@ function nf(min: number, max: number): Intl.NumberFormat {
   return f
 }
 
-/** Money amount: TWD without decimals, others with 2 */
+/** Money amount: TWD without decimals, USDT up to 6 (exchange precision), others with 2 */
 export function fmt_money(v: number | null, currency: string, hide = false): string {
   if (v == null) return '—'
   if (hide) return MASK
-  const digits = currency === 'TWD' ? 0 : 2
-  return nf(digits, digits).format(v)
+  if (currency === 'TWD') return nf(0, 0).format(v)
+  return currency === 'USDT' ? nf(2, 6).format(v) : nf(2, 2).format(v)
 }
 
 /** Unit price: more decimals for small prices (e.g. ADA) */

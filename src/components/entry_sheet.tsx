@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { add_trade, add_transfer } from '../lib/api'
-import type { Credentials, NewTrade, NewTransfer, SheetData } from '../types'
+import { add_move, add_trade, add_transfer } from '../lib/api'
+import type { Credentials, NewMove, NewTrade, NewTransfer, SheetData } from '../types'
 import { Segmented } from './form_fields'
 import { TradeForm } from './trade_form'
 import { TransferForm } from './transfer_form'
@@ -44,6 +44,7 @@ export function EntrySheet({ credentials, sheet, on_close, on_saved }: Props) {
     submit(() => add_trade(credentials, { ...r, id: id_ref.current }))
   const submit_transfer = (r: Omit<NewTransfer, 'id'>) =>
     submit(() => add_transfer(credentials, { ...r, id: id_ref.current }))
+  const submit_move = (r: Omit<NewMove, 'id'>) => submit(() => add_move(credentials, { ...r, id: id_ref.current }))
 
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true">
@@ -84,13 +85,16 @@ export function EntrySheet({ credentials, sheet, on_close, on_saved }: Props) {
             accounts={sheet.accounts}
             submitting={submitting}
             on_submit={submit_trade}
+            on_submit_fx={submit_transfer}
           />
         ) : (
           <TransferForm
             accounts={sheet.accounts}
+            holdings={sheet.holdings}
             presets={sheet.presets}
             submitting={submitting}
             on_submit={submit_transfer}
+            on_submit_move={submit_move}
           />
         )}
 

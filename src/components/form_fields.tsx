@@ -59,3 +59,32 @@ export function Segmented<T extends string>({
     </div>
   )
 }
+
+export const CALC_BOX = 'rounded-lg border border-slate-700 px-3 py-2 text-sm tabular-nums'
+export const CALC_INPUT = 'w-36 text-right'
+
+/** One line of the vertical calculation: sign, label, value */
+export function CalcRow({
+  sign,
+  label,
+  sub,
+  strong = false,
+  children,
+}: {
+  sign: string
+  label: string
+  sub?: string
+  strong?: boolean
+  children: ReactNode
+}) {
+  return (
+    <label className="flex items-center gap-2 py-1">
+      <span className="w-3 shrink-0 text-center text-slate-500">{sign}</span>
+      <span className="min-w-0 flex-1">
+        <span className={strong ? 'font-medium text-slate-100' : 'text-slate-300'}>{label}</span>
+        {sub && <span className="block text-xs text-slate-500">{sub}</span>}
+      </span>
+      <span className="shrink-0 text-right">{children}</span>
+    </label>
+  )
+}
