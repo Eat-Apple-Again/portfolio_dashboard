@@ -176,6 +176,7 @@ fetch_sheet (src/lib/api.ts)
   → build_portfolio(...)           報價、分組、交割款不足提醒      → 總覽
   → build_history(...)             每天重播 + 歷史收盤價            → 走勢
   → build_forecast_data + simulate                                  → 試算
+  → build_snapshot(sheet, portfolio, days)  Markdown 摘要 (src/lib/snapshot.ts) → 右上角「複製」
 ```
 
 ```yaml

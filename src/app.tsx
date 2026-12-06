@@ -8,6 +8,7 @@ import { GroupSection } from './components/group_section'
 import { HistoryView } from './components/history_view'
 import { LockScreen } from './components/lock_screen'
 import { RecentRecords } from './components/recent_records'
+import { SnapshotSheet } from './components/snapshot_sheet'
 import { SummaryCard } from './components/summary_card'
 import { useHistory } from './hooks/use_history'
 import { usePortfolio } from './hooks/use_portfolio'
@@ -82,6 +83,7 @@ function Dashboard({
   const [selected_key, set_selected_key] = useState<string | null>(null)
   const [selected_account, set_selected_account] = useState<string | null>(null)
   const [entry_open, set_entry_open] = useState(false)
+  const [snapshot_open, set_snapshot_open] = useState(false)
   const [view, go] = useView()
   const history = useHistory(credentials, sheet, view === 'history')
   const monthly = useHistory(credentials, sheet, view === 'forecast', 'monthly')
@@ -140,6 +142,7 @@ function Dashboard({
           <HeaderButton onClick={refresh} disabled={loading}>
             <span className={loading ? 'inline-block animate-spin' : ''}>↻</span>
           </HeaderButton>
+          {sheet && portfolio && <HeaderButton onClick={() => set_snapshot_open(true)}>複製</HeaderButton>}
           <HeaderButton onClick={toggle_hide}>{hide ? '顯示' : '隱藏'}</HeaderButton>
           <HeaderButton onClick={() => on_logout()}>登出</HeaderButton>
         </nav>
@@ -258,6 +261,10 @@ function Dashboard({
 
       {selected && <DetailSheet position={selected} hide={hide} on_close={() => set_selected_key(null)} />}
       {account && <AccountSheet account={account} hide={hide} on_close={() => set_selected_account(null)} />}
+
+      {snapshot_open && sheet && portfolio && (
+        <SnapshotSheet sheet={sheet} portfolio={portfolio} hide={hide} on_close={() => set_snapshot_open(false)} />
+      )}
 
       {entry_open && sheet && (
         <EntrySheet
