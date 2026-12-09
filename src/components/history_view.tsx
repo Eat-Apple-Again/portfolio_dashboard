@@ -9,14 +9,15 @@ import { HistoryInfo } from './info_content'
 import { SERIES_COLORS } from './section_meta'
 import { apply_pnl_style, load_pnl_style, save_pnl_style } from '../lib/storage'
 
-type Range = '1M' | '3M' | '6M' | '1Y' | 'ALL'
+type Range = '1W' | '1M' | '3M' | '6M' | '1Y' | 'ALL'
 
-const RANGES: { value: Range; label: string; months: number | null }[] = [
+const RANGES: { value: Range; label: string; days?: number; months?: number }[] = [
+  { value: '1W', label: '7 天', days: 7 },
   { value: '1M', label: '1 個月', months: 1 },
   { value: '3M', label: '3 個月', months: 3 },
   { value: '6M', label: '6 個月', months: 6 },
   { value: '1Y', label: '1 年', months: 12 },
-  { value: 'ALL', label: '全部', months: null },
+  { value: 'ALL', label: '全部' },
 ]
 
 interface Props {
@@ -45,16 +46,17 @@ export function HistoryView({ sheet, portfolio, series, loading, error, hide }: 
     [sheet, series, portfolio],
   )
 
-  const months = RANGES.find((r) => r.value === range)!.months
+  const { days, months } = RANGES.find((r) => r.value === range)!
   const points = useMemo(() => {
     const last_key = all_points[all_points.length - 1]?.key
-    if (months == null || !last_key) return all_points
-    // Range ends at the latest point (today), counted back in calendar months
+    if ((days == null && months == null) || !last_key) return all_points
+    // Range ends at the latest point (today), counted back in days or calendar months
     const from = new Date(`${last_key}T00:00:00`)
-    from.setMonth(from.getMonth() - months)
+    if (days != null) from.setDate(from.getDate() - days)
+    else from.setMonth(from.getMonth() - months!)
     const from_key = day_key(from)
     return all_points.filter((p) => p.key >= from_key)
-  }, [all_points, months])
+  }, [all_points, days, months])
 
   // Stack order (bottom first) also fixes each group's color, so colors follow the entity
   const groups = useMemo(() => chart_groups(sheet, portfolio), [sheet, portfolio])
