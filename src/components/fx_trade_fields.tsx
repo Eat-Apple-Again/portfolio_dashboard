@@ -91,7 +91,7 @@ export function FxTradeFields({ account, targets, action, account_field, submitt
   }
 
   return (
-    <form onSubmit={handle_submit} className="space-y-4">
+    <form onSubmit={handle_submit} onChange={() => set_error(null)} className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
         {account_field}
         <Field label="標的">

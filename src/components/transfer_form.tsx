@@ -148,7 +148,7 @@ export function TransferForm({ accounts, holdings, presets, submitting, on_submi
   }
 
   return (
-    <form onSubmit={handle_submit} className="space-y-4">
+    <form onSubmit={handle_submit} onChange={() => set_error(null)} className="space-y-4">
       <Segmented options={MODES} value={mode} on_change={set_mode} />
 
       <Field label="時間">

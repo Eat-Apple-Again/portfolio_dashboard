@@ -122,7 +122,8 @@ export function TradeForm({ holdings, accounts, submitting, on_submit, on_submit
     gross != null && !Number.isNaN(cash_fee + t)
       ? round_amount(action === 'BUY' ? gross + cash_fee + t : gross - cash_fee - t, currency)
       : null
-  const net_qty = q != null && !Number.isNaN(q + f) ? (action === 'BUY' ? q - f : q + f) : null
+  const coin_delta = coin_fee ? f : 0
+  const net_qty = q != null && !Number.isNaN(q + coin_delta) ? (action === 'BUY' ? q - coin_delta : q + coin_delta) : null
   const amount_value = parse_num(amount) ?? computed
 
   const change_broker = (b: string) => {
@@ -223,7 +224,7 @@ export function TradeForm({ holdings, accounts, submitting, on_submit, on_submit
   }
 
   return (
-    <form onSubmit={handle_submit} className="space-y-4">
+    <form onSubmit={handle_submit} onChange={() => set_error(null)} className="space-y-4">
       {action_tabs}
 
       <div className="grid grid-cols-2 gap-3">
